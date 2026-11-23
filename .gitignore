@@ -1,0 +1,17 @@
+# Environment and secrets
+.env
+.venv/
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Uploaded documents
+data/uploads/
+
+# Local ChromaDB databases
+data/vector_store/
+data/app_vector_store/
+
+# Raw annual reports
+data/raw_pdfs/
