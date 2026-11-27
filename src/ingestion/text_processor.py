@@ -1,44 +1,45 @@
-
-from langchain_text_splitters import (
-    MarkdownHeaderTextSplitter,
-    RecursiveCharacterTextSplitter
-)
+from docling.chunking import HybridChunker
+from docling_core.transforms.chunker.tokenizer.huggingface import HuggingFaceTokenizer
+from langchain_core.documents import Document
 
 
-def split_documents(documents):
+def split_documents(document, source):
 
-    headers_to_split_on = [
-        ("#", "Header 1"),
-        ("##", "Header 2"),
-        ("###", "Header 3"),
-    ]
-
-    markdown_splitter = MarkdownHeaderTextSplitter(
-        headers_to_split_on=headers_to_split_on,
-        strip_headers=False
+    tokenizer = HuggingFaceTokenizer.from_pretrained(
+        model_name="sentence-transformers/all-MiniLM-L6-v2",
+        max_tokens=256
     )
 
-    recursive_splitter = RecursiveCharacterTextSplitter(
-        chunk_size=800,
-        chunk_overlap=120,
-        separators=["\n\n", "\n", " ", ""]
+    chunker = HybridChunker(
+        tokenizer=tokenizer,
+        merge_peers=True
     )
 
     chunks = []
 
-    for document in documents:
+    for index, chunk in enumerate(chunker.chunk(document)):
 
-        
-        splits = markdown_splitter.split_text(
-            document.page_content
+        # Contextualized Markdown-like chunk text
+        chunk_text = chunker.contextualize(chunk)
+
+        # Extract page numbers
+        page_numbers = sorted({
+            prov.page_no
+            for item in chunk.meta.doc_items
+            for prov in item.prov
+        })
+
+        # Convert to LangChain Document
+        langchain_doc = Document(
+            page_content=chunk_text,
+            metadata={
+                "source": source,
+                "chunk_index": index,
+                "headings": chunk.meta.headings or [],
+                "page_numbers": page_numbers
+            }
         )
 
-        
-        final_splits = recursive_splitter.split_documents(splits)
-
-        for split in final_splits:
-            split.metadata.update(document.metadata)
-
-        chunks.extend(final_splits)
+        chunks.append(langchain_doc)
 
     return chunks

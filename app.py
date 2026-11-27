@@ -11,6 +11,7 @@ from src.embeddings.embedding_model import get_embedding_model
 from src.vectorstore.chroma_db import get_vector_store
 from src.generation.llm import get_llm
 from src.generation.rag_pipeline import generate_answer
+from src.analysis.investor_analysis import generate_investor_analysis
 
 
 
@@ -113,6 +114,77 @@ def initialize_resources():
 
 
 vector_store, llm = initialize_resources()
+
+
+st.divider()
+
+st.subheader("📊 Generate Investor Analysis")
+
+company = st.text_input(
+    "Company name",
+    placeholder="e.g. Tesla"
+)
+
+reporting_year = st.number_input(
+    "Reporting year",
+    min_value=2000,
+    max_value=2035,
+    value=2024,
+    step=1
+)
+
+if st.button("Generate Analysis"):
+
+    if not uploaded_pdf_paths:
+        st.warning("Please upload and save annual reports first.")
+
+    elif bm25_retriever is None:
+        st.warning("No documents available for analysis.")
+
+    elif not company.strip():
+        st.warning("Please enter a company name.")
+
+    else:
+        with st.spinner("Generating investor analysis..."):
+
+            analysis = generate_investor_analysis(
+                company=company.strip(),
+                vector_store=vector_store,
+                bm25_retriever=bm25_retriever,
+                llm=llm,
+                reporting_year=int(reporting_year)
+            )
+
+        st.session_state["investor_analysis"] = analysis
+        st.success("Investor analysis generated successfully!")
+
+if "investor_analysis" in st.session_state:
+
+    analysis = st.session_state["investor_analysis"]
+    st.subheader("Original LLM Answers")
+
+    for metric in [
+        "revenue",
+        "net_income",
+        "gross_profit",
+        "operating_cash_flow",
+        "total_assets",
+        "total_liabilities"
+    ]:
+        with st.expander(metric.replace("_", " ").title()):
+            st.write(analysis["results"][metric]["answer"])
+    st.write("### Financial Metrics")
+    st.json(analysis["financial_metrics"])
+
+    st.write("### Financial Ratios")
+    st.json(analysis["financial_ratios"])
+
+    st.write("### Financial Risks")
+    st.write(analysis["results"]["financial_risks"]["answer"])
+
+    st.write("### Future Outlook")
+    st.write(analysis["results"]["future_outlook"]["answer"])
+
 
 
 st.divider()

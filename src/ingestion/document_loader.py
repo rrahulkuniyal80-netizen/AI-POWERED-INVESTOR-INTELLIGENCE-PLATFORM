@@ -1,24 +1,17 @@
-
 from pathlib import Path
-from langchain_community.document_loaders import PyPDFLoader
+from docling.document_converter import DocumentConverter
 
 
 def load_document(file_path: str):
-    """
-    Load a PDF document and return a list of LangChain Document objects.
-    """
 
     path = Path(file_path)
 
     if not path.exists():
         raise FileNotFoundError(f"File not found: {file_path}")
 
-    if path.suffix.lower() != ".pdf":
-        raise ValueError("Only PDF documents are supported.")
+    converter = DocumentConverter()
+    result = converter.convert(str(path))
 
-    loader = PyPDFLoader(str(path))
+    docling_document = result.document
 
-    documents = loader.load()
-
-    return documents
-
+    return docling_document

@@ -1,4 +1,5 @@
 
+
 import re
 from langchain_community.retrievers import BM25Retriever
 from langchain_core.prompts import ChatPromptTemplate
@@ -18,16 +19,19 @@ def create_bm25_retriever(chunks, k=5):
     )
 
 
+
 def reciprocal_rank_fusion(result_lists, rank_constant=60):
+
     fused_scores = {}
     documents_by_key = {}
 
     for results in result_lists:
+
         for rank, doc in enumerate(results, start=1):
+
             key = (
-                doc.page_content,
-                doc.metadata.get("page_label"),
-                doc.metadata.get("source")
+                doc.metadata.get("document_id"),
+                doc.metadata.get("chunk_index")
             )
 
             if key not in fused_scores:
@@ -48,6 +52,7 @@ def reciprocal_rank_fusion(result_lists, rank_constant=60):
     ]
 
 
+
 def retrieve_hybrid(vector_store, bm25_retriever, query, k=5):
     vector_results = vector_store.similarity_search(
         query=query,
@@ -66,7 +71,7 @@ def retrieve_hybrid_multi_query(
     vector_store,
     bm25_retriever,
     queries,
-    k=5
+    k=20
 ):
     all_result_lists = []
 
@@ -86,6 +91,7 @@ def retrieve_hybrid_multi_query(
     return reciprocal_rank_fusion(all_result_lists)[:k]
 
 
+
 def decompose_query(question, llm):
 
     prompt = ChatPromptTemplate.from_template("""
@@ -96,12 +102,12 @@ def decompose_query(question, llm):
 
     Rules:
     - Identify every company or entity mentioned.
-    - Create one query for each entity.
-    - Preserve the year and metric being asked about.
-    - If the question concerns only one entity,
-      return just one query.
+    - Create focused queries for each independent information requirement.
+    - Preserve the year and financial metric.
+    - If only one entity is mentioned, return one query.
     - Return only the queries, one per line.
     - Do not answer the question.
+    - Do not include introductory text or numbering.
 
     User question:
     {question}
@@ -112,9 +118,9 @@ def decompose_query(question, llm):
     response = chain.invoke({"question": question})
 
     queries = [
-        q.strip("- ").strip()
-        for q in response.split("\n")
-        if q.strip()
+        re.sub(r"^\s*(?:[-*]|\d+[.)])\s*", "", line).strip()
+        for line in response.splitlines()
+        if line.strip()
     ]
 
-    return queries
+    return queries or [question]

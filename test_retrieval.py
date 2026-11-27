@@ -1,135 +1,75 @@
-
-import re
+import hashlib
 from pathlib import Path
-from langchain_community.retrievers import BM25Retriever
-
-from src.ingestion.document_loader import load_document
-from src.ingestion.text_processor import split_documents
 from src.embeddings.embedding_model import get_embedding_model
 from src.vectorstore.chroma_db import get_vector_store
-from src.generation.llm import get_llm
-from src.generation.rag_pipeline import generate_answer
+from src.ingestion.document_loader import load_document
+from src.ingestion.text_processor import split_documents
+from src.retrieval.retriever import (
+    create_bm25_retriever,
+    retrieve_hybrid
+)
+
+from sentence_transformers import CrossEncoder
+
+# 1. Load Apple document and generate chunks for BM25
+pdf_path = "data/raw_pdfs/2024_Apple.pdf"
+
+document = load_document(pdf_path)
+chunks = split_documents(document, "2024_Apple.pdf")
+
+document_id = hashlib.sha256(Path(pdf_path).read_bytes()).hexdigest()
+for chunk in chunks:
+    chunk.metadata["document_id"] = document_id
 
 
-# 1. Text preprocessing for BM25
-def preprocess_text(text):
-    text = text.lower()
-    text = re.sub(r"[^\w\s]", " ", text)
-    return text.split()
-
-
-# 2. Load and split documents
-uploaded_documents = []
-
-for pdf_path in Path("data/uploads").glob("*.pdf"):
-    documents = load_document(str(pdf_path))
-    chunks = split_documents(documents)
-    uploaded_documents.extend(chunks)
-
-print("Total uploaded chunks:", len(uploaded_documents))
-
-
-
-# 3. Initialize vector search
+# 2. Initialize dense retriever
 embedding_model = get_embedding_model()
+
 vector_store = get_vector_store(
     embedding_model,
-    persist_directory="data/app_vector_store"
+    persist_directory="data/advanced_rag_store"
 )
 
-
-# 4. Initialize BM25 search
-bm25_retriever = BM25Retriever.from_documents(
-    documents=uploaded_documents,
-    preprocess_func=preprocess_text,
-    k=5
-)
+# 3. Initialize BM25 retriever
+bm25_retriever = create_bm25_retriever(chunks, k=20)
 
 
-# 5. User query
-query = query = query = "What was Tesla's total revenue in 2024?"
+# 4. Perform hybrid retrieval
+query = "What was Apple's net income for the fiscal year ended September 28, 2024?"
 
 
-# 6. Retrieve using both methods
-vector_results = vector_store.similarity_search(
+
+retrieved_chunks = retrieve_hybrid(
+    vector_store=vector_store,
+    bm25_retriever=bm25_retriever,
     query=query,
-    k=5
+    k=20
 )
 
-bm25_results = bm25_retriever.invoke(query)
-
-
-# 7. Reciprocal Rank Fusion
-def reciprocal_rank_fusion(result_lists, rank_constant=60):
-
-    fused_scores = {}
-    documents_by_key = {}
-
-    for results in result_lists:
-
-        for rank, doc in enumerate(results, start=1):
-
-            key = (
-                doc.page_content,
-                doc.metadata.get("page_label")
-            )
-
-            if key not in fused_scores:
-                fused_scores[key] = 0
-                documents_by_key[key] = doc
-
-            fused_scores[key] += 1 / (rank_constant + rank)
-
-    ranked_keys = sorted(
-        fused_scores,
-        key=fused_scores.get,
-        reverse=True
-    )
-
-    return [
-        (documents_by_key[key], fused_scores[key])
-        for key in ranked_keys
-    ]
-
-
-# 8. Combine retrieval results
-hybrid_results = reciprocal_rank_fusion([
-    vector_results,
-    bm25_results
-])
-
-retrieved_docs = [
-    doc for doc, score in hybrid_results[:5]
+pairs = [
+    [query, chunk.page_content]
+    for chunk in retrieved_chunks
 ]
+reranker = CrossEncoder("BAAI/bge-reranker-base")
+scores = reranker.predict(pairs)
 
-
-# 9. Initialize Groq LLM
-llm = get_llm()
-
-
-# 10. Generate answer using hybrid results
-response = generate_answer(
-    retrieved_docs=retrieved_docs,
-    llm=llm,
-    question=query
+ranked_chunks = sorted(
+    zip(retrieved_chunks, scores),
+    key=lambda x: x[1],
+    reverse=True
 )
 
+top_chunks = [chunk for chunk, score in ranked_chunks[:5]]
 
-# 11. Display answer
-print("\n========== GENERATED ANSWER ==========")
-print(response["answer"])
+for rank, (chunk, score) in enumerate(ranked_chunks[:10], start=1):
+
+    print(f"\n{'=' * 60}")
+    print("Rank:", rank)
+    print("Score:", round(float(score), 4))
+    print("Chunk index:", chunk.metadata.get("chunk_index"))
+    print("Page:", chunk.metadata.get("page_numbers"))
+    print("Content:", chunk.page_content[:500])
 
 
-# 12. Display source documents
-print("\n========== SOURCES ==========")
 
-for i, doc in enumerate(response["sources"], start=1):
 
-    source = doc.metadata.get("source", "Unknown document")
-    page = doc.metadata.get("page_label", "Unknown page")
-
-    document_name = source.split("/")[-1].split("\\")[-1]
-
-    print(f"\n[Source {i}]")
-    print(f"Document: {document_name}")
-    print(f"Page: {page}")
