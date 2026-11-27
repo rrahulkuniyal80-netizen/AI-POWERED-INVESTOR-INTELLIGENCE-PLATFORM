@@ -17,9 +17,6 @@ from src.retrieval.retriever import (
 )
 
 
-# ----------------------------------
-# 1. Answer generation
-# ----------------------------------
 
 def generate_answer(retrieved_docs, llm, question: str):
 
@@ -42,9 +39,6 @@ def generate_answer(retrieved_docs, llm, question: str):
     }
 
 
-# ----------------------------------
-# 2. Initialize RAG components
-# ----------------------------------
 
 def initialize_rag_pipeline(pdf_path):
 
@@ -95,9 +89,8 @@ def initialize_rag_pipeline(pdf_path):
     }
 
 
-# ----------------------------------
 # 3. Process user question
-# ----------------------------------
+
 
 def answer_question(question, components):
 
